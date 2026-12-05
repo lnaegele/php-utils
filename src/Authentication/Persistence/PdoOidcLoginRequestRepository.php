@@ -6,8 +6,8 @@ use Jolutions\PhpUtils\Authentication\Domain\Oidc\OidcLoginRequest;
 use PDO;
 
 /**
- * Stores OpenID Connect login requests and login codes in the tables of Migration_20261205_CreateOidcLoginTables.
- * Entries are taken with DELETE, so even concurrent requests can use each entry only once.
+ * Stores OpenID Connect login requests in the table of Migration_20261205_CreateOidcLoginTables.
+ * Requests are taken with DELETE, so even concurrent requests can use each one only once.
  */
 class PdoOidcLoginRequestRepository implements OidcLoginRequestRepositoryInterface
 {
@@ -32,61 +32,28 @@ class PdoOidcLoginRequestRepository implements OidcLoginRequestRepositoryInterfa
 
     public function takeLoginRequest(string $state): ?OidcLoginRequest
     {
-        $row = $this->takeRow('sys_oidc_login_requests', 'state', $state);
-        if ($row===null) return null;
-        return new OidcLoginRequest($row['state'], $row['nonce'], $row['codeVerifier'], $row['returnUrl'], $this->toDateTime($row['validUntil']));
-    }
-
-    public function insertLoginCode(string $loginCodeHash, int $userId, \DateTime $validUntil): void
-    {
-        $statement = $this->pdo->prepare("INSERT INTO `sys_oidc_login_codes` (`codeHash`, `userId`, `validUntil`) VALUES (:codeHash, :userId, :validUntil);");
-        $statement->execute([
-            'codeHash' => $loginCodeHash,
-            'userId' => $userId,
-            'validUntil' => $validUntil->format(self::DATE_FORMAT),
-        ]);
-        $statement->closeCursor();
-    }
-
-    public function takeLoginCode(string $loginCodeHash): ?int
-    {
-        $row = $this->takeRow('sys_oidc_login_codes', 'codeHash', $loginCodeHash);
-        return $row===null ? null : (int)$row['userId'];
-    }
-
-    public function deleteExpired(): void
-    {
-        $now = (new \DateTime())->format(self::DATE_FORMAT);
-        foreach (['sys_oidc_login_requests', 'sys_oidc_login_codes'] as $table) {
-            $statement = $this->pdo->prepare("DELETE FROM `$table` WHERE `validUntil` < :now;");
-            $statement->execute(['now' => $now]);
-            $statement->closeCursor();
-        }
-    }
-
-    /**
-     * Reads and deletes a row. Returns null if it does not exist, another request deleted it first, or it is expired.
-     * @return ?array<string, mixed>
-     */
-    private function takeRow(string $table, string $keyColumn, string $key): ?array
-    {
-        $statement = $this->pdo->prepare("SELECT * FROM `$table` WHERE `$keyColumn` = :keyValue;");
-        $statement->execute(['keyValue' => $key]);
+        $statement = $this->pdo->prepare("SELECT * FROM `sys_oidc_login_requests` WHERE `state` = :state;");
+        $statement->execute(['state' => $state]);
         $row = $statement->fetch(PDO::FETCH_ASSOC);
         $statement->closeCursor();
         if ($row===false) return null;
 
-        $statement = $this->pdo->prepare("DELETE FROM `$table` WHERE `$keyColumn` = :keyValue;");
-        $statement->execute(['keyValue' => $key]);
+        // only the request that deletes the row may use it
+        $statement = $this->pdo->prepare("DELETE FROM `sys_oidc_login_requests` WHERE `state` = :state;");
+        $statement->execute(['state' => $state]);
         $isDeleted = $statement->rowCount() > 0;
         $statement->closeCursor();
         if (!$isDeleted) return null;
 
-        return $this->toDateTime($row['validUntil']) < new \DateTime() ? null : $row;
+        $validUntil = \DateTime::createFromFormat(self::DATE_FORMAT, $row['validUntil']) ?: new \DateTime('@0');
+        if ($validUntil < new \DateTime()) return null;
+        return new OidcLoginRequest($row['state'], $row['nonce'], $row['codeVerifier'], $row['returnUrl'], $validUntil);
     }
 
-    private function toDateTime(string $value): \DateTime
+    public function deleteExpired(): void
     {
-        return \DateTime::createFromFormat(self::DATE_FORMAT, $value) ?: new \DateTime('@0');
+        $statement = $this->pdo->prepare("DELETE FROM `sys_oidc_login_requests` WHERE `validUntil` < :now;");
+        $statement->execute(['now' => (new \DateTime())->format(self::DATE_FORMAT)]);
+        $statement->closeCursor();
     }
 }

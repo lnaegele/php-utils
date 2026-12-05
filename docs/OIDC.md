@@ -19,14 +19,16 @@ so `TokenBasedBearerAuthMiddleware`, `UserSession` and all protected routes work
 
 ## Flow
 
-1. Frontend navigates the browser to `GET /api/Auth/Oidc/Login?returnUrl=/some/page` (`returnUrl` must be relative)
-2. The backend redirects to the provider; the user logs in there
-3. The provider redirects to `GET /api/Auth/Oidc/Callback` (= `redirectUri`); the backend exchanges the code,
-   validates the id token and determines the user
-4. The backend redirects to `frontendCallbackUrl?code=...&returnUrl=...` with a one-time login code
-   (valid for 60 seconds), or to `frontendCallbackUrl?error=...&error_description=...` (message for the user)
-5. The frontend calls `POST /api/Auth/Oidc/CompleteLogin {"code": "..."}` and receives the session token,
-   exactly like `POST /api/Auth/Login`
+1. Frontend calls `POST /api/Auth/Oidc/Start {"returnUrl": "/some/page"}` and receives `authorizationUrl` and `state`
+   (`returnUrl` must be relative, it is stored with the login request in the backend)
+2. Frontend stores the `state` in the browser (e.g. `sessionStorage`) and redirects the browser to `authorizationUrl`
+3. The provider redirects to the frontend page `redirectUri` with `code` and `state` (or `error`)
+4. The frontend checks that `state` equals the stored one and removes it. **This check is mandatory**: it binds the
+   login to the browser that started it, so nobody can complete a login started by someone else in another
+   browser (login CSRF)
+5. Frontend calls `POST /api/Auth/Oidc/Complete {"code": "...", "state": "..."}`; the backend checks the state
+   (one-time, 10 minutes), exchanges the code, validates the id token, determines the user and returns
+   `{"token": "...", "returnUrl": "/some/page"}`. Errors are returned as usual (`{"error": "..."}`, message for the user)
 
 ## Integration into an application
 
@@ -37,15 +39,15 @@ so `TokenBasedBearerAuthMiddleware`, `UserSession` and all protected routes work
     "issuer": "https://account.example.com/oauth2/",
     "clientId": "...",
     "clientSecret": "...",
-    "redirectUri": "https://www.example.com/api/Auth/Oidc/Callback",
-    "frontendCallbackUrl": "https://www.example.com/login/oidc",
+    "redirectUri": "https://www.example.com/login/oidc",
     "scopes": "openid profile email groups",
     "cacheDirectory": "../../cache/oidc"
 }
 ```
 
-Optional: `useUserinfoEndpoint` (default `false`), `httpTimeout` (10), `cacheDirectory` (null = no cache,
-relative to the appsettings directory), `cacheTtl` (3600).
+`redirectUri` is the frontend page of step 3, registered at the provider. Optional: `useUserinfoEndpoint`
+(default `false`), `httpTimeout` (10), `cacheDirectory` (null = no cache, relative to the appsettings directory),
+`cacheTtl` (3600).
 
 **User class** — the `UserTrait` already contains `oidcIssuer` and `oidcSubject` (do not declare them again):
 
@@ -63,7 +65,8 @@ ALTER TABLE `users`
     ADD UNIQUE INDEX `oidcIdentity` (`oidcIssuer`, `oidcSubject`);
 ```
 
-and register `Jolutions\PhpUtils\Authentication\Persistence\Migrations\Migration_20261205_CreateOidcLoginTables`.
+and register `Migration_20261205_CreateOidcLoginTables` and `Migration_20261207_DropOidcLoginCodes`
+(namespace `Jolutions\PhpUtils\Authentication\Persistence\Migrations`), in this order.
 
 **User repository** implements `OidcUserRepositoryInterface` (instead of `UserRepositoryInterface`):
 
@@ -84,15 +87,24 @@ $container->set(OidcUserRepositoryInterface::class, $container->get(UserReposito
 $container->set(OidcUserProvisionerInterface::class, $container->get(AppOidcUserProvisioner::class));
 $container->set(OidcLoginRequestRepositoryInterface::class, $container->get(PdoOidcLoginRequestRepository::class));
 
-$app->get('/Auth/Oidc/Login', OidcApplicationService::class . ':login');       // plain Slim routes: they redirect
-$app->get('/Auth/Oidc/Callback', OidcApplicationService::class . ':callback'); // and accept any provider parameters
-$app->post('/Auth/Oidc/CompleteLogin', [OidcApplicationService::class, 'completeLogin']);
+$app->post('/Auth/Oidc/Start', [OidcApplicationService::class, 'start']);
+$app->post('/Auth/Oidc/Complete', [OidcApplicationService::class, 'complete']);
 ```
 
 ## Security
 
-- `state` (one-time, 10 minutes), `nonce` and the one-time login code (stored hashed, 60 seconds) prevent replay and CSRF
+- `state` (one-time, 10 minutes, bound to the browser by the frontend's check) prevents login CSRF and replay,
+  `nonce` prevents the injection of foreign id tokens
 - the id token must be signed with RS256 by a key of the provider's JWKS (keys are reloaded once on an unknown `kid`);
   `iss`, `aud`/`azp`, `exp`, `iat` (60 seconds leeway) and `nonce` are checked
-- the session token never appears in a URL; only the short-lived one-time login code does
+- the authorization code is useless without the client secret (and the PKCE verifier), both only known to the backend;
+  the frontend should remove it from the browser history right away
+- the session token never appears in a URL
 - `returnUrl` must be a relative URL of the same site (no open redirect)
+
+## Changes in 3.0
+
+Version 2.1 redirected from the provider to the backend and from there with a one-time login code to the frontend.
+Since 3.0 the provider redirects directly to the frontend: the routes `Auth/Oidc/Login`, `Auth/Oidc/Callback` and
+`Auth/Oidc/CompleteLogin` are replaced by `Auth/Oidc/Start` and `Auth/Oidc/Complete`, the setting
+`frontendCallbackUrl` is removed and `redirectUri` points to the frontend.

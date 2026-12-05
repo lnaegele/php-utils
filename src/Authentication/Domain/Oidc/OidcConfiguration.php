@@ -17,14 +17,12 @@ class OidcConfiguration
 
     public string $clientSecret;
 
-    /** Absolute URL of the callback route (GET .../Auth/Oidc/Callback), as registered at the provider */
-    public string $redirectUri;
-
     /**
-     * Absolute URL of the frontend page that completes the login. It receives the query parameters
-     * "code" and "returnUrl" on success, or "error" and "error_description" on failure.
+     * Absolute URL of the frontend page the provider redirects to after the login (as registered at the provider).
+     * It receives "code" and "state" (or "error"), checks the state against the one stored in the browser and
+     * calls OidcApplicationService::complete().
      */
-    public string $frontendCallbackUrl;
+    public string $redirectUri;
 
     /** Space separated scopes, must contain "openid" */
     public string $scopes = 'openid profile email';
@@ -57,7 +55,7 @@ class OidcConfiguration
      */
     public function validate(): void
     {
-        foreach (['issuer', 'clientId', 'clientSecret', 'redirectUri', 'frontendCallbackUrl'] as $name) {
+        foreach (['issuer', 'clientId', 'clientSecret', 'redirectUri'] as $name) {
             if (!(new \ReflectionProperty($this, $name))->isInitialized($this) || trim($this->$name)==='') {
                 throw new \Exception("OidcConfiguration: setting '$name' is missing.");
             }
@@ -65,7 +63,7 @@ class OidcConfiguration
         if (!in_array('openid', preg_split('/\s+/', trim($this->scopes)), true)) {
             throw new \Exception("OidcConfiguration: 'scopes' must contain 'openid'.");
         }
-        foreach (['issuer', 'redirectUri', 'frontendCallbackUrl'] as $name) {
+        foreach (['issuer', 'redirectUri'] as $name) {
             $scheme = parse_url($this->$name, PHP_URL_SCHEME);
             if ($scheme!=='https' && $scheme!=='http') throw new \Exception("OidcConfiguration: '$name' must be an absolute URL.");
         }
