@@ -39,15 +39,19 @@ so `TokenBasedBearerAuthMiddleware`, `UserSession` and all protected routes work
     "issuer": "https://account.example.com/oauth2/",
     "clientId": "...",
     "clientSecret": "...",
-    "redirectUri": "https://www.example.com/login/oidc",
-    "scopes": "openid profile email groups",
-    "cacheDirectory": "../../cache/oidc"
+    "redirectUri": "https://www.example.com/login",
+    "scopes": "openid profile email groups"
 }
 ```
 
-`redirectUri` is the frontend page of step 3, registered at the provider. Optional: `useUserinfoEndpoint`
-(default `false`), `httpTimeout` (10), `cacheDirectory` (null = no cache, relative to the appsettings directory),
-`cacheTtl` (3600).
+`redirectUri` is the frontend page of step 3, registered at the provider. It may be the login page itself, which
+completes the login when it is called with `state` (or `error`). Optional: `useUserinfoEndpoint` (default `false`),
+`httpTimeout` (10) and `cacheTtl` (3600).
+
+The discovery document and the signing keys are cached in the subdirectory `oidc` of the general appsetting
+`cachePath` (without `cachePath` they are fetched for every login). A relative `cachePath` is relative to the
+directory given to the `AppsettingsManager` (e.g. `BackEnd/`, so `"cachePath": "../cache/"` means `cache/oidc`
+next to it).
 
 **User class** — the `UserTrait` already contains `oidcIssuer` and `oidcSubject` (do not declare them again):
 

@@ -17,6 +17,8 @@ class OidcClient
     private const ALLOWED_ALGORITHMS = ['RS256'];
     /** Seconds of tolerated clock difference to the provider */
     private const LEEWAY = 60;
+    /** General appsetting of the cache directory; the discovery document and the signing keys are cached in its subdirectory "oidc" */
+    private const APPSETTINGS_CACHE_PATH = 'cachePath';
 
     private OidcConfiguration $configuration;
     private OidcHttpClient $httpClient;
@@ -31,7 +33,7 @@ class OidcClient
     ) {
         $this->configuration = OidcConfiguration::fromAppsettings($appsettingsManager);
         $this->httpClient = new OidcHttpClient($this->configuration->httpTimeout);
-        $this->cacheDirectory = self::resolveCacheDirectory($this->configuration->cacheDirectory, $appsettingsManager->getAppSettingsDirectory());
+        $this->cacheDirectory = self::determineCacheDirectory($appsettingsManager);
     }
 
     public function getConfiguration(): OidcConfiguration
@@ -272,12 +274,19 @@ class OidcClient
         return $this->cacheDirectory . DIRECTORY_SEPARATOR . 'oidc-' . $name . '-' . substr(hash('sha256', $this->configuration->issuer), 0, 16) . '.json';
     }
 
-    private static function resolveCacheDirectory(?string $cacheDirectory, string $appsettingsDirectory): ?string
+    /**
+     * The subdirectory "oidc" of the general appsetting "cachePath" (relative to the appsettings directory or absolute),
+     * null if "cachePath" is not set (no cache).
+     */
+    private static function determineCacheDirectory(AppsettingsManager $appsettingsManager): ?string
     {
-        if ($cacheDirectory===null || trim($cacheDirectory)==='') return null;
-        $isAbsolute = str_starts_with($cacheDirectory, '/') || str_starts_with($cacheDirectory, '\\') || preg_match('/^[A-Za-z]:[\/\\\\]/', $cacheDirectory) === 1;
-        $path = $isAbsolute ? $cacheDirectory : rtrim($appsettingsDirectory, '/\\') . DIRECTORY_SEPARATOR . $cacheDirectory;
-        return rtrim($path, '/\\');
+        if (!$appsettingsManager->has(self::APPSETTINGS_CACHE_PATH)) return null;
+        $cachePath = $appsettingsManager->get(self::APPSETTINGS_CACHE_PATH);
+        if (!is_string($cachePath) || trim($cachePath)==='') return null;
+
+        $directory = rtrim($cachePath, '/\\') . DIRECTORY_SEPARATOR . 'oidc';
+        $isAbsolute = str_starts_with($directory, '/') || str_starts_with($directory, '\\') || preg_match('/^[A-Za-z]:[\/\\\\]/', $directory) === 1;
+        return $isAbsolute ? $directory : rtrim($appsettingsManager->getAppSettingsDirectory(), '/\\') . DIRECTORY_SEPARATOR . $directory;
     }
 
     private static function base64UrlEncode(string $data): string

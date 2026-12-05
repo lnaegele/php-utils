@@ -34,12 +34,9 @@ class OidcConfiguration
     public int $httpTimeout = 10;
 
     /**
-     * Directory to cache the discovery document and the signing keys (relative to the appsettings directory or absolute).
-     * Null: they are fetched for every login.
+     * Seconds the discovery document and the signing keys are cached, in the subdirectory "oidc" of the general
+     * appsetting "cachePath" (without "cachePath" nothing is cached and they are fetched for every login)
      */
-    public ?string $cacheDirectory = null;
-
-    /** Seconds the discovery document and the signing keys are cached */
     public int $cacheTtl = 3600;
 
     public static function fromAppsettings(AppsettingsManager $appsettingsManager): self
