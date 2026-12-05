@@ -13,6 +13,8 @@ use Psr\Log\LoggerInterface;
 
 class AuthApplicationService
 {
+    public const OIDC_USER_MESSAGE = "Dieser Benutzer meldet sich über den externen Anmeldedienst an.";
+
     public function __construct(
         private UserSession $userSession,
         private UserRepositoryInterface $userRepository,
@@ -26,6 +28,9 @@ class AuthApplicationService
     {
         $user = $this->userRepository->getUserByEmailOrNull($email);
         if ($user==null) throw new UserFriendlyException("Falsche Login-Daten.", 401);
+
+        // Nutzer, die mit einem OpenID-Connect-Profil verknüpft sind, haben kein Passwort
+        if ($user->isOidcUser()) throw new UserFriendlyException(self::OIDC_USER_MESSAGE, 403);
 
         // noch kein Passwort vergeben
         if ($user->passwordHash==null) {
@@ -67,7 +72,8 @@ class AuthApplicationService
 
         $user = $this->userRepository->getUserByIdOrNull($userId);
         if ($user==null)  throw new UserFriendlyException("Nicht eingeloggt.", 403);
-        
+        if ($user->isOidcUser()) throw new UserFriendlyException("Die Emailadresse wird beim externen Anmeldedienst verwaltet und kann hier nicht geändert werden.", 400);
+
         if ($user->email==$newEmail) return;
 
         // check new email is still free
@@ -111,6 +117,7 @@ class AuthApplicationService
     public function triggerResetPassword(string $email): void {
         $user = $this->userRepository->getUserByEmailOrNull($email);
         if ($user==null) return; // do not indicate to externals about this email does not exist
+        if ($user->isOidcUser()) return; // has no password, must log in via the OpenID Connect provider
         $this->createPasswordResetTokenAndSendEmail($user);
     }
 
@@ -135,6 +142,7 @@ class AuthApplicationService
         list($email, $token) = $this->parseToken($confirmationToken);        
         $user = $this->userRepository->getUserByEmailOrNull($email);
         return $user!=null
+            && !$user->isOidcUser() // confirmation tokens (password reset, email change) are not used for OpenID Connect users
             && $user->confirmationToken!=null && $user->confirmationToken == $token
             && $user->confirmationTokenValidUntil!=null && $user->confirmationTokenValidUntil >= new \DateTime('now')
             ? $user : null;

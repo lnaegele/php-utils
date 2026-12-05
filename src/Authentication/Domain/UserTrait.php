@@ -10,6 +10,12 @@ trait UserTrait
     public ?string $replacementEmail;
     public ?string $confirmationToken;
     public ?\DateTime $confirmationTokenValidUntil;
+    /**
+     * OpenID Connect identity (null for local users). Declared with default values, so existing user classes keep working.
+     * Do not declare them again (e.g. as promoted constructor parameters), but use setOidcIdentity().
+     */
+    public ?string $oidcIssuer = null;
+    public ?string $oidcSubject = null;
 
     public abstract function getId(): int;
 
@@ -33,7 +39,7 @@ trait UserTrait
     }
 
     public function getPasswordHash(): ?string {
-        return $this->getPasswordHash;
+        return $this->passwordHash;
     }
 
     public function setPasswordHash(?string $passwordHash): void {
@@ -62,5 +68,23 @@ trait UserTrait
 
     public function setConfirmationTokenValidUntil(?\DateTime $confirmationTokenValidUntil): void {
         $this->confirmationTokenValidUntil = $confirmationTokenValidUntil;
+    }
+
+    public function getOidcIssuer(): ?string {
+        return $this->oidcIssuer;
+    }
+
+    public function getOidcSubject(): ?string {
+        return $this->oidcSubject;
+    }
+
+    public function setOidcIdentity(?string $oidcIssuer, ?string $oidcSubject): void {
+        if (($oidcIssuer===null) !== ($oidcSubject===null)) throw new \InvalidArgumentException('OIDC issuer and subject must either both be set or both be null.');
+        $this->oidcIssuer = $oidcIssuer;
+        $this->oidcSubject = $oidcSubject;
+    }
+
+    public function isOidcUser(): bool {
+        return $this->oidcSubject !== null;
     }
 }
