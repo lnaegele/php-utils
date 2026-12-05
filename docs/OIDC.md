@@ -46,7 +46,9 @@ so `TokenBasedBearerAuthMiddleware`, `UserSession` and all protected routes work
 
 `redirectUri` is the frontend page of step 3, registered at the provider. It may be the login page itself, which
 completes the login when it is called with `state` (or `error`). Optional: `useUserinfoEndpoint` (default `false`),
-`httpTimeout` (10) and `cacheTtl` (3600).
+`httpTimeout` (10) and `cacheTtl` (3600). The application may add own settings to the entry (e.g. `"adminGroups"`)
+and read them with an own class named `OidcConfiguration`: `AppsettingsManager::getConfiguration()` only takes the
+fields a class declares.
 
 The discovery document and the signing keys are cached in the subdirectory `oidc` of the general appsetting
 `cachePath` (without `cachePath` they are fetched for every login). A relative `cachePath` is relative to the

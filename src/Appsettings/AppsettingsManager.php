@@ -35,6 +35,9 @@ class AppsettingsManager
 	}
 
 	/**
+	 * Creates the configuration object from the appsettings entry named like the class (short name).
+	 * Only the class's declared public properties are set, other keys of the entry are ignored. So an application
+	 * can read the same entry with its own class for additional settings (e.g. two classes "OidcConfiguration").
 	 * @template T of object
 	 * @param class-string<T> $className
 	 * @return T
@@ -51,7 +54,13 @@ class AppsettingsManager
         $result = $clazz->newInstanceArgs();
 
 		$data = $this->get($clazz->getShortName());
-		foreach ($data as $key => $value) $result->{$key} = $value;
+		foreach ($data as $key => $value) {
+			// keys without a declared property would create dynamic properties (deprecated since PHP 8.2)
+			if (!$clazz->hasProperty($key)) continue;
+			$property = $clazz->getProperty($key);
+			if (!$property->isPublic() || $property->isStatic()) continue;
+			$result->{$key} = $value;
+		}
 		return $result;
 	}
 
