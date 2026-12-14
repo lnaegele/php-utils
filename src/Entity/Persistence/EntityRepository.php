@@ -94,9 +94,9 @@ abstract class EntityRepository
         $_pageSize = $totalNumber;
 
         if ($limit!="") {
-            $statement = $pdo->prepare("SELECT count(id) FROM `$this->tableName`$where GROUP BY id;");
+            $statement = $pdo->prepare("SELECT COUNT(*) FROM `$this->tableName`$where;");
             $statement->execute($whereParamValues);
-            $totalNumber = $statement->fetchColumn();
+            $totalNumber = (int)$statement->fetchColumn();
             $statement->closeCursor();
             $_page = $page;
             $_pageSize = $pageSize;
